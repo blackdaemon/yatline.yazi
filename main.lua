@@ -1002,7 +1002,7 @@ function Yatline.coloreds.get:filter()
 
 	local search = ""
 	if cwd.spec.is_search then
-		local domain = tostring(cwd.domain or "")
+		local domain = tostring(cwd.spec.domain or "")
 		search = domain ~= "" and string.format("%s: %s", config.search_label, domain) or config.flatten_label
 	end
 
