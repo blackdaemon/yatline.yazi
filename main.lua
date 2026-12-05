@@ -11,6 +11,26 @@
 -- Type Declaration --
 --==================--
 
+-- Search query of a search/flatten view, or nil for a regular directory.
+-- Yazi <= 26.9.1 has `Spec.is_search` with the query in `domain`; nightly renamed it to
+-- `Spec.is_view` (yazi#4335) and fd/rg views keep the query in `spec.data[1]`. Unknown Spec
+-- fields raise errors, so they're probed with pcall.
+local function view_query(spec)
+	local ok, v = pcall(function() return spec.is_view end)
+	if not ok then
+		ok, v = pcall(function() return spec.is_search end)
+	end
+	if not (ok and v) then
+		return nil
+	end
+
+	local dok, data = pcall(function() return spec.data end)
+	if dok and type(data) == "table" and data[1] ~= nil then
+		return tostring(data[1])
+	end
+	return spec.domain or ""
+end
+
 --- @enum Side
 local Side = {
 	LEFT = 0, -- The left side of either the header-line or status-line. [ LEFT ... ]
@@ -658,8 +678,9 @@ function Yatline.string.get:tab_path(trimmed, max_length, trim_length)
 	local finder = cx.active.finder
 
 	local t = {}
-	if cwd.spec.is_search then
-		t[#t + 1] = string.format("search: %s", cwd.spec.domain)
+	local query = view_query(cwd.spec)
+	if query then
+		t[#t + 1] = string.format("search: %s", query)
 	end
 	if filter then
 		t[#t + 1] = string.format("filter: %s", filter)
@@ -675,10 +696,19 @@ function Yatline.string.get:tab_path(trimmed, max_length, trim_length)
 		suffix = ""
 	end
 
+	-- Nightly fd/rg views have URLs like fd://default/@<encoded-args>//path; show the real dir.
+	local shown = cwd
+	if query then
+		local ok, physical = pcall(function() return cwd.physical end)
+		if ok and physical then
+			shown = physical
+		end
+	end
+
 	if trimmed then
-		return trim_filename(ya.readable_path(tostring(cwd)), max_length, trim_length) .. suffix
+		return trim_filename(ya.readable_path(tostring(shown)), max_length, trim_length) .. suffix
 	else
-		return ya.readable_path(tostring(cwd)) .. suffix
+		return ya.readable_path(tostring(shown)) .. suffix
 	end
 end
 
@@ -705,8 +735,9 @@ function Yatline.string.get:search_query(key)
 
 	local cwd = cx.active.current.cwd
 
-	if cwd.spec.is_search then
-		return string.format("%s %s", key, cwd.spec.domain)
+	local query = view_query(cwd.spec)
+	if query then
+		return string.format("%s %s", key, query)
 	else
 		return ""
 	end
@@ -1033,7 +1064,7 @@ function Yatline.coloreds.get:count(filter, zero_check)
 
 	if filter then
 		local files_count_fg, files_count_icon
-		if cx.active.current.files.filter or cx.active.current.cwd.spec.is_search then
+		if cx.active.current.files.filter or view_query(cx.active.current.cwd.spec) then
 			files_count_fg = Yatline.config.filtereds.fg
 			files_count_icon = Yatline.config.filtereds.icon
 		else
